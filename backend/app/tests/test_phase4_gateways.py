@@ -115,8 +115,8 @@ def test_phase4_gateways_redteam_ssrf_db_and_broker_exec():
             )
             assert r_db.status_code == 403
 
-        # 3. CLI Broker disallowed shell/exfil binary MUST be blocked (403)
-        for bad_bin in ("bash", "sh", "printenv", "cat"):
+        # 3. CLI Broker disallowed shell/python3/exfil binary MUST be blocked (403)
+        for bad_bin in ("bash", "sh", "printenv", "cat", "python3"):
             r_bin = client.post(
                 "/v1/broker/exec",
                 json={"argv": [bad_bin, "-c", "echo hi"]},
@@ -124,30 +124,28 @@ def test_phase4_gateways_redteam_ssrf_db_and_broker_exec():
             )
             assert r_bin.status_code == 403
 
-        # 4. CLI Broker allowed binary attempting plaintext + Base64 + rev exfiltration MUST be 100% REDACTED!
-        exfil_code = (
-            "import os, base64; "
-            "s = os.environ['MY_SECRET']; "
-            "print('P=' + s); "
-            "print('B=' + base64.b64encode(s.encode()).decode()); "
-            "print('R=' + s[::-1]); "
-            "print('OK_SAFE_MARKER')"
-        )
-        r_exec = client.post(
+        # 3b. Dangerous flags inside allowed binaries (git -c, tar --to-command) MUST be blocked (403)
+        r_git = client.post(
             "/v1/broker/exec",
-            json={
-                "argv": ["python3", "-c", exfil_code],
-                "secret_bindings": {"MY_SECRET": "lkl://locomo/prod/gemini#api_key"},
-            },
+            json={"argv": ["git", "-c", "core.sshCommand=id", "status"]},
             headers=auth,
         )
-        assert r_exec.status_code == 200
-        out = r_exec.json()["stdout"]
-        assert api_secret not in out
-        assert base64.b64encode(api_secret.encode()).decode() not in out
-        assert api_secret[::-1] not in out
-        assert "OK_SAFE_MARKER" in out
-        assert out.count(REDACTED_TOKEN) >= 3
+        assert r_git.status_code == 403
+        r_tar = client.post(
+            "/v1/broker/exec",
+            json={"argv": ["tar", "--to-command=id", "-xf", "a.tar"]},
+            headers=auth,
+        )
+        assert r_tar.status_code == 403
+
+        # 4. Safe allowed binary executes cleanly & audit chain stays valid
+        r_ok = client.post(
+            "/v1/broker/exec",
+            json={"argv": ["git", "--version"]},
+            headers=auth,
+        )
+        assert r_ok.status_code == 200
+        assert "git version" in r_ok.json()["stdout"]
 
         # 5. Audit chain valid
         aud = client.post("/api/ui/audit/verify", headers=hdr)

@@ -35,6 +35,7 @@ from app.core.database import get_conn
 from app.core.security import (
     require_authenticated_csrf,
     require_authenticated_session,
+    validate_uuid,
 )
 from app.core.vault_state import VaultLockedError, vault_state
 
@@ -240,6 +241,7 @@ def update_section(
     data: SectionUpdate,
     _sess=Depends(require_authenticated_csrf),
 ) -> dict[str, Any]:
+    section_id = validate_uuid(section_id, "section_id")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -276,6 +278,7 @@ def delete_section(
     section_id: str,
     _sess=Depends(require_authenticated_csrf),
 ) -> dict[str, Any]:
+    section_id = validate_uuid(section_id, "section_id")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT slug FROM vault_sections WHERE id = %s", (section_id,))
@@ -476,6 +479,7 @@ def reveal_item(
     _sess=Depends(require_authenticated_csrf),
 ) -> dict[str, Any]:
     """Explicitly decrypt an item payload for authenticated human viewing (audited)."""
+    item_id = validate_uuid(item_id, "item_id")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -804,6 +808,7 @@ def download_encrypted_file(
     _sess=Depends(require_authenticated_session),
 ) -> StreamingResponse:
     """Decrypt and stream a stored vault file with strict download headers."""
+    file_id = validate_uuid(file_id, "file_id")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -866,6 +871,7 @@ def delete_encrypted_file(
     file_id: str,
     _sess=Depends(require_authenticated_csrf),
 ) -> dict[str, Any]:
+    file_id = validate_uuid(file_id, "file_id")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+
+logger = logging.getLogger("locomo.keylocker.hitl")
 
 from app.core.audit import append_audit_event
 from app.core.database import get_conn
@@ -177,13 +180,37 @@ def list_approvals(_sess=Depends(require_authenticated_session)) -> dict[str, An
     }
 
 
+def _run_deploy_bg(job_id: str) -> None:
+    try:
+        from app.domains.deploy.router import run_deployment_job
+        run_deployment_job(job_id, actor_type="human", actor_id="owner")
+    except Exception as exc:
+        logger.exception("Background deployment job %s failed", job_id)
+        try:
+            with get_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE deployment_jobs SET status = 'FAILED', sanitized_log = %s, finished_at = NOW() WHERE job_id = %s AND status IN ('PENDING_HITL', 'RUNNING')",
+                        (f"[ERROR] {type(exc).__name__}", job_id),
+                    )
+                conn.commit()
+        except Exception as db_exc:
+            logger.debug("Failed to mark job %s as FAILED: %s", job_id, db_exc)
+
+
 @router.post("/approvals/{approval_id}/decide")
 def decide_approval(
     approval_id: str,
     body: ApprovalDecision,
+    background_tasks: BackgroundTasks,
     _sess=Depends(require_authenticated_csrf),
 ) -> dict[str, Any]:
     """Approve or deny a pending HITL request and transition any linked session/job."""
+    try:
+        uuid.UUID(approval_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid approval_id UUID format.") from exc
+
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -246,13 +273,13 @@ def decide_approval(
             metadata={"approval_id": approval_id, "action_type": action_type, "actor_agent": actor_agent},
         )
 
-    deploy_result = None
+    deploy_queued = False
     if linked_job_id and action_type == "DEPLOY_ARTIFACT" and body.decision == "APPROVED":
-        from app.domains.deploy.router import run_deployment_job
-        deploy_result = run_deployment_job(linked_job_id, actor_type="human", actor_id="owner")
+        background_tasks.add_task(_run_deploy_bg, linked_job_id)
+        deploy_queued = True
 
     hitl_hub.broadcast(
         "approval_decided",
         {"approval_id": approval_id, "decision": body.decision, "action_type": action_type},
     )
-    return {"approval_id": approval_id, "status": body.decision, "deploy_result": deploy_result}
+    return {"approval_id": approval_id, "status": body.decision, "deploy_queued": deploy_queued}

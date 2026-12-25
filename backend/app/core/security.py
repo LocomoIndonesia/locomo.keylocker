@@ -5,10 +5,19 @@ from __future__ import annotations
 import secrets
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
 from fastapi import Cookie, Header, HTTPException, Request, Response
+
+
+def validate_uuid(value: str, label: str = "id") -> str:
+    """Validate UUID path parameter strictly (returns HTTP 400 instead of DB 500)."""
+    try:
+        return str(uuid.UUID(str(value).strip()))
+    except (ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid {label} UUID format.") from exc
 
 from app.core.config import settings
 from app.core.crypto import constant_time_equals

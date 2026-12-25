@@ -121,10 +121,18 @@ def evaluate_ssh_command(
     if policy_profile == "free_dev":
         return PolicyDecision(True, "Allowed under free_dev session policy.", "free_dev")
 
-    # Split compound commands by &&, ||, ; so every segment must match allowlist in strict profiles
-    segments = [s.strip() for s in re.split(r"&&|\|\||;", cmd) if s.strip()]
+    # Reject newlines/CR in strict profiles (prevents newline-chained command injection)
+    if "\n" in cmd or "\r" in cmd:
+        return PolicyDecision(
+            False,
+            f"Multi-line commands are not permitted in {policy_profile} profile.",
+            "multiline_blocked",
+        )
+
+    # Split compound commands AND pipes so every segment must pass the profile allowlist
+    segments = [s.strip() for s in re.split(r"&&|\|\||;|\|", cmd) if s.strip()]
     if policy_profile == "readonly_diag":
-        # Reject output redirection or pipes into shells in readonly mode
+        # Reject output redirection or subshells in readonly mode
         if any(tok in cmd for tok in (">", "`", "$(")):
             return PolicyDecision(False, "Redirection/subshell not allowed in readonly_diag.", "readonly_syntax")
         for seg in segments:

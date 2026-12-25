@@ -28,15 +28,24 @@ from app.domains.gateways.ssrf import SSRFBlockedError, validate_outbound_url
 router = APIRouter(prefix="/v1", tags=["Sensitive Tool Gateways"])
 
 # Hardcoded allowlist of safe binaries for /v1/broker/exec (NEVER shell, bash, sh, env, printenv, cat)
-ALLOWED_BROKER_BINARIES: frozenset[str] = frozenset(
+# python3 is disabled by default (opt-in via KEYLOCKER_ALLOW_PYTHON_BROKER=true) to prevent arbitrary network egress.
+_BASE_BROKER_BINARIES: frozenset[str] = frozenset(
     {
         "git",
-        "python3",
         "ssh-keygen",
         "tar",
         "gzip",
     }
 )
+ALLOWED_BROKER_BINARIES: frozenset[str] = (
+    _BASE_BROKER_BINARIES | {"python3"}
+    if os.getenv("KEYLOCKER_ALLOW_PYTHON_BROKER", "false").lower() in ("true", "1", "yes")
+    else _BASE_BROKER_BINARIES
+)
+FORBIDDEN_BROKER_ARGS: dict[str, tuple[str, ...]] = {
+    "git": ("-c", "--exec-path", "--upload-pack", "--receive-pack", "core.sshcommand", "core.pager"),
+    "tar": ("--to-command", "--checkpoint-action", "--rsh-command", "-I", "--use-compress-program"),
+}
 
 FORBIDDEN_SQL_RE = re.compile(
     r"(?i)\b(?:DROP|TRUNCATE|DELETE|UPDATE|INSERT|ALTER|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET\s+ROLE|PG_READ_FILE|PG_LS_DIR)\b"
@@ -360,6 +369,15 @@ def whitelisted_cli_broker(
             status_code=403,
             detail=f"Binary '{data.argv[0]}' is not in the exec_broker allowlist ({', '.join(sorted(ALLOWED_BROKER_BINARIES))}).",
         )
+    # Block dangerous flags capable of spawning arbitrary commands inside allowed binaries
+    blocked_flags = FORBIDDEN_BROKER_ARGS.get(binary_name, ())
+    for arg in data.argv[1:]:
+        arg_l = arg.lower()
+        if any(arg_l == flg or arg_l.startswith(f"{flg}=") or (flg in arg_l and "=" in arg_l) for flg in blocked_flags):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Dangerous argument '{arg[:40]}' blocked for binary '{binary_name}'.",
+            )
     resolved_bin = shutil.which(binary_name)
     if not resolved_bin:
         raise HTTPException(status_code=503, detail=f"Binary '{binary_name}' is not available.")
