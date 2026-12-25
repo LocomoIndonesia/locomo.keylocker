@@ -26,6 +26,7 @@ from app.domains.hitl.router import router as hitl_router
 from app.domains.leases.reaper import ttl_reaper_loop
 from app.domains.leases.router import machine_router as leases_machine_router
 from app.domains.leases.router import ui_router as leases_ui_router
+from app.domains.mcp.router import router as mcp_router
 from app.domains.ssh.router import machine_router as ssh_machine_router
 from app.domains.ssh.router import ui_router as ssh_ui_router
 from app.domains.tokens.router import machine_router as tokens_machine_router
@@ -154,6 +155,7 @@ app.include_router(leases_machine_router)
 app.include_router(deploy_ui_router)
 app.include_router(deploy_machine_router)
 app.include_router(gateways_router)
+app.include_router(mcp_router)
 
 # Serve bundled offline React SPA (Zero External CDN)
 if (STATIC_DIR / "assets").exists():
