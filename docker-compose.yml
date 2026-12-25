@@ -1,0 +1,49 @@
+# Locomo KeyLocker — Isolated Security Plane (Default: Shared locomo-pgvector-db)
+# Zero Host Project Mounts; exclusively bound to 127.0.0.1:8250.
+
+name: locomo-keylocker
+
+services:
+  keylocker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: locomo-keylocker
+    ports:
+      - "127.0.0.1:${KEYLOCKER_PORT:-8250}:8250"
+    environment:
+      - KEYLOCKER_ENV=${KEYLOCKER_ENV:-production}
+      - KEYLOCKER_HOST=0.0.0.0
+      - KEYLOCKER_PORT=8250
+      - KEYLOCKER_AUTO_LOCK_MINUTES=${KEYLOCKER_AUTO_LOCK_MINUTES:-120}
+      - KEYLOCKER_TMPFS_DIR=/run/keylocker
+      - KEYLOCKER_BLOBS_DIR=/var/lib/keylocker/blobs
+      - KEYLOCKER_DB_HOST=${KEYLOCKER_DB_HOST:-locomo-pgvector-db}
+      - KEYLOCKER_DB_PORT=${KEYLOCKER_DB_PORT:-5432}
+      - KEYLOCKER_DB_NAME=${KEYLOCKER_DB_NAME:-locomo_keylocker}
+      - KEYLOCKER_DB_USER=${KEYLOCKER_DB_USER:-keylocker_user}
+      - KEYLOCKER_DB_PASSWORD=${KEYLOCKER_DB_PASSWORD:?Run scripts/start.sh to initialize KEYLOCKER_DB_PASSWORD}
+    volumes:
+      - keylocker_blobs:/var/lib/keylocker/blobs
+    tmpfs:
+      - /run/keylocker:rw,noexec,nosuid,nodev,size=128m,uid=10001,gid=10001,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - locomo_shared
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8250/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  keylocker_blobs:
+
+networks:
+  locomo_shared:
+    name: locomo-agent-gateway_default
+    external: true

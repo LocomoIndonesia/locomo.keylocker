@@ -1,0 +1,39 @@
+# Locomo KeyLocker — Standalone Database Fallback Override
+# Automatically applied by scripts/start.sh when locomo-pgvector-db is not found.
+
+services:
+  keylocker-db:
+    image: postgres:15-alpine
+    container_name: locomo-keylocker-db
+    environment:
+      - POSTGRES_USER=${KEYLOCKER_DB_USER:-keylocker_user}
+      - POSTGRES_PASSWORD=${KEYLOCKER_DB_PASSWORD:?KEYLOCKER_DB_PASSWORD must be set}
+      - POSTGRES_DB=${KEYLOCKER_DB_NAME:-locomo_keylocker}
+    volumes:
+      - keylocker_pgdata:/var/lib/postgresql/data
+    networks:
+      - keylocker_internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KEYLOCKER_DB_USER:-keylocker_user} -d ${KEYLOCKER_DB_NAME:-locomo_keylocker}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keylocker:
+    depends_on:
+      keylocker-db:
+        condition: service_healthy
+    environment:
+      - KEYLOCKER_DB_HOST=locomo-keylocker-db
+    networks:
+      - keylocker_internal
+
+volumes:
+  keylocker_pgdata:
+
+networks:
+  locomo_shared:
+    external: false
+  keylocker_internal:
+    driver: bridge
