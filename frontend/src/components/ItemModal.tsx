@@ -1,6 +1,6 @@
-import { FormEvent, useState } from 'react'
-import { FileCode2, Plus, Trash2, X } from 'lucide-react'
-import { apiMutate } from '../api'
+import { DragEvent, FormEvent, useState } from 'react'
+import { FileCode2, FileLock2, Plus, Trash2, Upload, X } from 'lucide-react'
+import { apiMutate, apiUploadFile } from '../api'
 import { EnvironmentType, ITEM_TYPE_META, ItemType, VaultItemDetail, VaultSection } from '../types'
 
 interface ItemModalProps {
@@ -45,8 +45,23 @@ export function ItemModal({
   const [envFilename, setEnvFilename] = useState('.env')
   const [rawEnvText, setRawEnvText] = useState('')
 
+  // Inline encrypted file picker (1-step create + upload)
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [dragOver, setDragOver] = useState(false)
+
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  function addPendingFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return
+    setPendingFiles((prev) => [...prev, ...Array.from(fileList)])
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setDragOver(false)
+    addPendingFiles(e.dataTransfer.files)
+  }
 
   function handleTypeChange(nextType: ItemType) {
     setItemType(nextType)
@@ -91,7 +106,7 @@ export function ItemModal({
             payload: payloadObj,
           })
         } else {
-          await apiMutate('POST', '/api/ui/items', {
+          const created = await apiMutate<{ id: string }>('POST', '/api/ui/items', {
             section_id: sectionId,
             item_type: itemType,
             handle: handle.trim(),
@@ -101,6 +116,10 @@ export function ItemModal({
             tags,
             payload: payloadObj,
           })
+          // Upload any selected files immediately in 1 step
+          for (const f of pendingFiles) {
+            await apiUploadFile(`/api/ui/items/${created.id}/files`, f)
+          }
         }
       }
       await onSaved()
@@ -322,6 +341,77 @@ export function ItemModal({
                   </div>
                 )
               })}
+
+              {mode === 'create' && (
+                <div className="space-y-2.5 pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-300">
+                      {itemType === 'secure_file'
+                        ? 'Upload File untuk Dienkripsi (AES-256-GCM Chunked)'
+                        : 'Lampiran File Terenkripsi (Opsional)'}
+                    </span>
+                    <span className="text-[11px] text-slate-500">Maks 25 MB / file</span>
+                  </div>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragOver(true)
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={handleDrop}
+                    className={`rounded-xl border-2 border-dashed p-4 text-center transition ${
+                      dragOver
+                        ? 'border-teal-400 bg-teal-500/10'
+                        : itemType === 'secure_file'
+                          ? 'border-teal-500/50 bg-teal-500/5 hover:border-teal-400'
+                          : 'border-slate-700 bg-slate-950/60 hover:border-slate-600'
+                    }`}
+                  >
+                    <Upload className="h-5 w-5 text-teal-400 mx-auto mb-1.5" />
+                    <p className="text-xs text-slate-300">
+                      Tarik &amp; lepas file di sini (.pdf, .txt, .pem, .env, foto KTP, dll)
+                    </p>
+                    <label className="mt-2 inline-block rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-[11px] text-slate-200 cursor-pointer">
+                      Pilih File dari Komputer
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          addPendingFiles(e.target.files)
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {pendingFiles.length > 0 && (
+                    <div className="space-y-1.5">
+                      {pendingFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileLock2 className="h-3.5 w-3.5 text-teal-400 shrink-0" />
+                            <span className="text-xs text-slate-200 truncate">{f.name}</span>
+                            <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                              {(f.size / 1024).toFixed(1)} KB
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                            className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                            title="Hapus dari antrean upload"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
