@@ -28,6 +28,7 @@ from app.core.policy import evaluate_ssh_command
 from app.core.scrubber import extract_secrets_from_payload, scrub_text
 from app.core.security import require_authenticated_csrf, require_authenticated_session
 from app.core.ssh_ca import generate_ca_keypair, issue_ephemeral_ssh_certificate
+from app.core.ssh_hostkey import apply_host_key_policy
 from app.core.vault_state import vault_state
 from app.domains.hitl.router import create_hitl_approval, hitl_hub
 from app.domains.tokens.router import AuthenticatedAgentToken, require_agent_token
@@ -137,8 +138,7 @@ def _execute_remote_ssh(payload: dict[str, Any], command: str, timeout_seconds: 
         raise HTTPException(status_code=400, detail="Target SSH item must contain 'private_key' or 'password'.")
 
     client = paramiko.SSHClient()
-    # TODO(security): Support pinned server host keys (known_hosts per item) in Phase 3.
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    apply_host_key_policy(client, payload, host)
     try:
         connect_kwargs: dict[str, Any] = {
             "hostname": host,

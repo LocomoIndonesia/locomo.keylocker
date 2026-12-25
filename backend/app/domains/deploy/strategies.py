@@ -26,6 +26,7 @@ import paramiko
 
 from app.core.policy import evaluate_ssh_command
 from app.core.scrubber import scrub_text
+from app.core.ssh_hostkey import apply_host_key_policy
 from app.domains.gateways.ssrf import SSRFBlockedError, validate_outbound_url
 from app.domains.ssh.router import _load_paramiko_pkey
 
@@ -55,8 +56,7 @@ def _connect_paramiko(target_payload: dict[str, Any]) -> paramiko.SSHClient:
         raise ValueError("Target credential missing 'host' or 'username'.")
 
     client = paramiko.SSHClient()
-    # TODO(security): Pin server host keys per vault item in Phase 4.
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    apply_host_key_policy(client, target_payload, host)
     kwargs: dict[str, Any] = {
         "hostname": host,
         "port": port,

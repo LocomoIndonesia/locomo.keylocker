@@ -33,19 +33,24 @@ Ditulis murni dengan **Python 3 Standard Library (zero external dependencies)** 
 
 ---
 
-## 3. Integrasi Penuh dengan `locomo.agent` OS (MCP + DLP)
+## 3. Standalone MCP Server (`/mcp` & `/mcp/manifest`) — Fully Decoupled
 
-Pada repositori `LocomoIndonesia/locomo-agent-os` (`drivers/api/domains/keylocker/`), `locomo.agent` berkomunikasi ke `http://locomo-keylocker:8250` melalui jaringan Docker internal dan mengekspos **8 tool MCP**:
+`locomo.keylocker` memiliki **server MCP native miliknya sendiri** (`backend/app/domains/mcp/router.py`), sepenuhnya terpisah dari codebase `locomo.agent` OS sehingga dapat dipakai oleh agen atau aplikasi apa pun (di dalam maupun luar ekosistem Locomo):
 
-1. `keylocker_list_refs`
-2. `keylocker_ssh_session`
-3. `keylocker_ssh_exec`
-4. `keylocker_request_ssh_cert`
-5. `keylocker_deploy_artifact`
-6. `keylocker_http_proxy`
-7. `keylocker_git_remote`
-8. `keylocker_manage_lease`
+- **Manifest Discovery (Publik, non-sensitif):** `GET http://locomo-keylocker.localhost/mcp/manifest`
+- **JSON-RPC 2.0 Streamable HTTP:** `POST http://locomo-keylocker.localhost/mcp` (`initialize`, `notifications/initialized`, `tools/list`, `tools/call`)
+- **Autentikasi:** `tools/call` wajib menyertakan `Authorization: Bearer lkl_tok_<prefix>.<secret>` (gagal-tertutup tanpa token).
+- **10 Tool MCP Mandiri:**
+  1. `keylocker_list_refs`
+  2. `keylocker_ssh_session`
+  3. `keylocker_ssh_exec`
+  4. `keylocker_request_ssh_cert` *(dengan proteksi otomatis menyensor `ephemeral_private_key` dari respons MCP)*
+  5. `keylocker_deploy_artifact`
+  6. `keylocker_http_proxy`
+  7. `keylocker_git_remote`
+  8. `keylocker_db_proxy`
+  9. `keylocker_broker_exec`
+  10. `keylocker_manage_lease`
 
 **Fail-Safe DLP Scrubber (`core/dlp.py` di `locomo.agent`):**
-- Secara otomatis menyensor pola rahasia (`PEM`, `ghp_`, `github_pat_`, `AIza`, `sk-`, `lkl_tok_`, DB URI) pada `append_changelog`, `append_error`, dan `store_memory`.
-- Menyensor parameter `keylocker_token` sebelum dicatat ke `tool_usage_log` maupun `live_stream.jsonl`.
+Secara independen, `locomo.agent` mempertahankan DLP scrubber generik untuk menyensor pola rahasia (`PEM`, `ghp_`, `github_pat_`, `AIza`, `sk-`, `lkl_tok_`, DB URI) pada `changelog`, `error-traces`, `cognitive_memories`, dan log panggilan MCP.
